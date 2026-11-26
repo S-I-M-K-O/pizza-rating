@@ -1,5 +1,5 @@
 /*
- * Pizza Rating — a pizza box, printed in one ink.
+ * Cheesy Critics — a pizza box, printed in one ink.
  * Kraft cardboard background, tomato-red ink for everything "printed",
  * paper sheets for the content people read and write.
  */
@@ -73,6 +73,11 @@ h1, h2, h3, p {
 
 .sprite {
     position: absolute;
+}
+
+/* The hidden attribute must win over component display rules (flex, block, …). */
+[hidden] {
+    display: none !important;
 }
 
 .visually-hidden {
@@ -465,6 +470,7 @@ h1 {
 }
 
 .field input[type="text"],
+.field input[type="password"],
 .field textarea {
     display: block;
     width: 100%;
@@ -486,12 +492,14 @@ h1 {
 }
 
 .field input[type="text"]:focus,
+.field input[type="password"]:focus,
 .field textarea:focus {
     outline: none;
     border-bottom-color: var(--ink);
 }
 
 .field input[type="text"]:focus-visible,
+.field input[type="password"]:focus-visible,
 .field textarea:focus-visible {
     box-shadow: 0 2px 0 0 var(--ink);
 }
@@ -602,6 +610,99 @@ h1 {
     cursor: progress;
 }
 
+/* Signed in: the name + PIN fields collapse into one line. */
+.signed-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin: 0 0 18px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--rule);
+}
+
+.signed-in strong {
+    color: var(--ink);
+}
+
+.signed-in-actions {
+    display: flex;
+    gap: 14px;
+}
+
+.signed-in .link-btn {
+    font-weight: 400;
+    color: var(--char-muted);
+}
+
+.field input[readonly] {
+    color: var(--char-muted);
+    border-bottom-style: dashed;
+}
+
+/* New PIN (forced on 0000, or "Change PIN"): set apart like a stamped note. */
+.new-pin {
+    margin: 0 0 18px;
+    padding: 14px 14px 2px;
+    border: 2px dashed var(--ink-soft);
+    border-radius: var(--radius);
+}
+
+.new-pin-intro {
+    margin-bottom: 12px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.new-pin-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 14px;
+}
+
+.new-pin-actions .submit {
+    width: auto;
+    padding: 0 22px;
+    min-height: 44px;
+    font-size: 1rem;
+}
+
+/* "Not rated by you yet": a small nudge under the name, opens the form for this pizzeria. */
+.todo {
+    display: inline-block;
+    margin: 2px 0 4px;
+    padding: 2px 10px;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--ink-soft);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.todo:hover {
+    filter: brightness(1.1);
+}
+
+.review-actions {
+    margin-top: 6px;
+}
+
+.review-actions .link-btn {
+    font-size: 0.9rem;
+    font-weight: 400;
+    color: var(--char-muted);
+}
+
+.reviewer .you {
+    font-weight: 400;
+    color: var(--char-muted);
+}
+
 .message {
     margin-bottom: 16px;
     padding: 10px 12px;
@@ -612,6 +713,11 @@ h1 {
 .message.is-success {
     background: var(--basil-bg);
     color: var(--basil);
+}
+
+.message.is-info {
+    background: var(--ink-soft);
+    color: var(--char);
 }
 
 .message.is-error {
@@ -819,7 +925,8 @@ h1 {
 }
 
 [data-theme="tavern"] h1 {
-    font-family: "Cinzel Decorative", "Cinzel", Georgia, serif;
+    /* Plain Cinzel: the Decorative cut draws a looped lowercase "h", so "Cheesy" read like "CŒesy". */
+    font-family: "Cinzel", Georgia, serif;
     font-weight: 700;
     color: var(--gold);
     letter-spacing: 0.02em;

@@ -4,14 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#d9b88c">
-    <meta name="description" content="Our group's pizzeria leaderboard. Rate a pizzeria from 1 to 6.">
-    <title>Pizza Rating</title>
+    <meta name="description" content="Cheesy Critics: our group's pizzeria leaderboard. Rate a pizzeria from 1 to 6.">
+    <title>Cheesy Critics</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍕</text></svg>">
     <!-- Applies the saved style before first paint (external because the CSP forbids inline scripts). -->
     <script src="theme-init.js"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Monoton&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="fonts/fonts.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -32,7 +30,7 @@
                 <span data-copy="stamp3">Hot</span>
             </div>
             <div class="lid-text">
-                <h1>Pizza Rating</h1>
+                <h1>Cheesy Critics</h1>
                 <p class="lid-sub" id="summary">Our pizzeria leaderboard, scored 1 to 6.</p>
             </div>
             <div class="lid-actions">
@@ -73,10 +71,46 @@
                         <small class="hint">Pick an existing one or type a new name.</small>
                     </div>
 
-                    <div class="field">
-                        <label for="reviewer">Your name</label>
-                        <input id="reviewer" name="reviewer" type="text" maxlength="40"
-                               autocomplete="nickname" required>
+                    <div class="signed-in" id="signed-in" hidden>
+                        <p>Rating as <strong id="signed-in-name"></strong></p>
+                        <p class="signed-in-actions">
+                            <button type="button" class="link-btn" id="change-pin">Change PIN</button>
+                            <button type="button" class="link-btn" id="sign-out">Not you? Sign out</button>
+                        </p>
+                    </div>
+
+                    <div class="sign-in" id="sign-in">
+                        <div class="field">
+                            <label for="reviewer">Your name</label>
+                            <input id="reviewer" name="reviewer" type="text" maxlength="40"
+                                   autocomplete="username" required>
+                        </div>
+
+                        <div class="field">
+                            <label for="pin">PIN <span class="optional" id="pin-rule">(4–8 digits)</span></label>
+                            <input id="pin" name="pin" type="password" inputmode="numeric"
+                                   minlength="4" maxlength="8" autocomplete="current-password" required>
+                            <small class="hint" id="pin-hint">First time? The PIN you pick now protects your name. Rated before? Use the same PIN.</small>
+                        </div>
+
+                        <!-- Shown when the PIN must be changed (still 0000) or when you choose "Change PIN". -->
+                        <div class="new-pin" id="new-pin-fields" hidden>
+                            <p class="new-pin-intro" id="new-pin-intro"></p>
+                            <div class="field">
+                                <label for="new-pin">New PIN</label>
+                                <input id="new-pin" type="password" inputmode="numeric"
+                                       minlength="4" maxlength="8" autocomplete="new-password">
+                            </div>
+                            <div class="field">
+                                <label for="new-pin-repeat">Repeat new PIN</label>
+                                <input id="new-pin-repeat" type="password" inputmode="numeric"
+                                       minlength="4" maxlength="8" autocomplete="new-password">
+                            </div>
+                            <div class="new-pin-actions" id="new-pin-actions" hidden>
+                                <button type="button" class="submit submit-secondary" id="save-pin">Save new PIN</button>
+                                <button type="button" class="link-btn" id="cancel-pin">Cancel</button>
+                            </div>
+                        </div>
                     </div>
 
                     <fieldset class="field score-field">

@@ -2,13 +2,18 @@ services:
   backend:
     build: ./backend
     ports:
-      - "8080:8080"
+      # Only reachable from this computer; everyone else goes through the frontend (nginx).
+      - "127.0.0.1:8080:8080"
     environment:
+      CONFIG_FILE: /app/config.json
       DATA_FILE: /app/data/data.json
+      USERS_FILE: /app/data/users.json
     volumes:
       # Mount the directory (not the file) so saves can be atomic temp-file + rename,
       # and a missing data.json doesn't get created as a directory by Docker.
       - ./backend/data:/app/data
+      # Settings file: edit backend/config.json, then `task restart`.
+      - ./backend/config.json:/app/config.json:ro
     restart: unless-stopped
 
   frontend:
