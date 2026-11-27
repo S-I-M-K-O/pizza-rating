@@ -3,6 +3,8 @@
   "dataFile": "data/data.json",
   "usersFile": "data/users.json",
   "allowedOrigins": [],
+  "defaultCity": "Ulm",
+  "admins": ["Szymon"],
   "auth": {
     "pinMinLength": 4,
     "pinMaxLength": 8,

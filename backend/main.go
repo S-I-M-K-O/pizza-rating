@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -19,27 +20,53 @@ const (
 	minScore        = 1
 	maxScore        = 6
 	maxNameLen      = 80
+	maxCityLen      = 60
 	maxReviewerLen  = 40
 	maxCommentLen   = 500
 	maxRequestBytes = 8 << 10
 )
 
+// Rating timestamps are optional: ratings from before they existed have none.
 type Rating struct {
-	Reviewer string `json:"reviewer"`
-	Score    int    `json:"score"`
-	Comment  string `json:"comment"`
+	Reviewer  string `json:"reviewer"`
+	Score     int    `json:"score"`
+	Comment   string `json:"comment"`
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
+// Pizzeria details (address, price, …) and photos are optional, so data files
+// from before they existed load unchanged.
 type Pizzeria struct {
-	Name    string   `json:"name"`
-	Ratings []Rating `json:"ratings"`
-	Average float64  `json:"average"`
+	Name      string   `json:"name"`
+	City      string   `json:"city"`
+	Ratings   []Rating `json:"ratings"`
+	Average   float64  `json:"average"`
+	Address   string   `json:"address,omitempty"`
+	Price     int      `json:"price,omitempty"` // 1–3 (€ to €€€), 0 = unknown
+	Hours     string   `json:"hours,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+	Photos    []Photo  `json:"photos,omitempty"`
+	CreatedAt string   `json:"createdAt,omitempty"`
 }
+
+type Photo struct {
+	ID        string `json:"id"`
+	File      string `json:"file"`
+	By        string `json:"by"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// timeLayout has a fixed width (microseconds), so timestamps sort correctly as text.
+const timeLayout = "2006-01-02T15:04:05.000000Z07:00"
+
+func nowString() string { return time.Now().UTC().Format(timeLayout) }
 
 // ratingInput is what the client sends. The reviewer is not part of it: it is the
 // signed-in user, so nobody can rate in someone else's name.
 type ratingInput struct {
 	Pizzeria string `json:"pizzeria"`
+	City     string `json:"city"`
 	Score    int    `json:"score"`
 	Comment  string `json:"comment"`
 }
@@ -57,15 +84,17 @@ var errNotFound = errors.New("not found")
 // Store holds all pizzerias in memory and persists them to a JSON file.
 // All access goes through the mutex because net/http serves requests concurrently.
 type Store struct {
-	mu        sync.RWMutex
-	path      string
-	pizzerias []Pizzeria
+	mu          sync.RWMutex
+	path        string
+	defaultCity string // pizzerias from before cities existed belong here
+	photoDir    string // uploaded photos live next to the data file, in photos/
+	pizzerias   []Pizzeria
 }
 
 // NewStore loads the data file. A missing file starts an empty store; an unreadable
 // or malformed file is an error, so we never overwrite existing data with an empty list.
-func NewStore(path string) (*Store, error) {
-	s := &Store{path: path, pizzerias: []Pizzeria{}}
+func NewStore(path, defaultCity string) (*Store, error) {
+	s := &Store{path: path, defaultCity: formatName(defaultCity), photoDir: filepath.Join(filepath.Dir(path), "photos"), pizzerias: []Pizzeria{}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
@@ -82,20 +111,66 @@ func NewStore(path string) (*Store, error) {
 	if s.pizzerias == nil {
 		s.pizzerias = []Pizzeria{}
 	}
+	migrated := false
 	for i := range s.pizzerias {
 		s.pizzerias[i].Average = average(s.pizzerias[i].Ratings)
+		if s.pizzerias[i].City == "" {
+			s.pizzerias[i].City = s.defaultCity
+			migrated = true
+		}
+	}
+	if migrated {
+		if err := writeJSONAtomic(path, s.pizzerias); err != nil {
+			return nil, fmt.Errorf("save city for existing pizzerias: %w", err)
+		}
 	}
 	return s, nil
 }
 
-// List returns a copy of all pizzerias, safe to use without holding the lock.
-func (s *Store) List() []Pizzeria {
+// pizzeriaKey identifies a pizzeria: the same name can exist in different cities.
+func pizzeriaKey(city, name string) string {
+	return normalizeName(city) + "|" + normalizeName(name)
+}
+
+func (p Pizzeria) key() string { return pizzeriaKey(p.City, p.Name) }
+
+// CityCount is one city with the number of pizzerias in it.
+type CityCount struct {
+	City  string `json:"city"`
+	Count int    `json:"count"`
+}
+
+func (s *Store) Cities() []CityCount {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]Pizzeria, len(s.pizzerias))
-	for i, p := range s.pizzerias {
+	var out []CityCount
+	idx := map[string]int{}
+	for _, p := range s.pizzerias {
+		k := normalizeName(p.City)
+		if i, ok := idx[k]; ok {
+			out[i].Count++
+			continue
+		}
+		idx[k] = len(out)
+		out = append(out, CityCount{City: p.City, Count: 1})
+	}
+	return out
+}
+
+// List returns a copy of the pizzerias in a city ("" = all cities), safe to use
+// without holding the lock.
+func (s *Store) List(city string) []Pizzeria {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Pizzeria, 0, len(s.pizzerias))
+	for _, p := range s.pizzerias {
+		if city != "" && normalizeName(p.City) != normalizeName(city) {
+			continue
+		}
 		p.Ratings = append([]Rating(nil), p.Ratings...)
-		out[i] = p
+		p.Tags = append([]string(nil), p.Tags...)
+		p.Photos = append([]Photo(nil), p.Photos...)
+		out = append(out, p)
 	}
 	return out
 }
@@ -107,21 +182,22 @@ func (s *Store) SaveRating(in ratingInput, reviewer string) (saveResult, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rating := Rating{Reviewer: reviewer, Score: in.Score, Comment: in.Comment}
+	now := nowString()
+	rating := Rating{Reviewer: reviewer, Score: in.Score, Comment: in.Comment, CreatedAt: now}
 	result := ratingAdded
 	next := make([]Pizzeria, len(s.pizzerias))
 	copy(next, s.pizzerias)
 
-	key := normalizeName(in.Pizzeria)
+	key := pizzeriaKey(in.City, in.Pizzeria)
 	idx := -1
 	for i := range next {
-		if normalizeName(next[i].Name) == key {
+		if next[i].key() == key {
 			idx = i
 			break
 		}
 	}
 	if idx == -1 {
-		next = append(next, Pizzeria{Name: formatName(in.Pizzeria)})
+		next = append(next, Pizzeria{Name: formatName(in.Pizzeria), City: formatName(in.City), CreatedAt: now})
 		idx = len(next) - 1
 		result = pizzeriaCreated
 	}
@@ -130,6 +206,7 @@ func (s *Store) SaveRating(in ratingInput, reviewer string) (saveResult, error) 
 	replaced := false
 	for i := range ratings {
 		if strings.EqualFold(ratings[i].Reviewer, reviewer) {
+			rating.CreatedAt, rating.UpdatedAt = ratings[i].CreatedAt, now
 			ratings[i] = rating
 			replaced = true
 			result = ratingUpdated
@@ -152,15 +229,16 @@ func (s *Store) SaveRating(in ratingInput, reviewer string) (saveResult, error) 
 
 // DeleteRating removes the reviewer's rating. A pizzeria without ratings left is
 // removed too, so it doesn't sit on the leaderboard with an average of 0.
-func (s *Store) DeleteRating(pizzeria, reviewer string) error {
+func (s *Store) DeleteRating(city, pizzeria, reviewer string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := normalizeName(pizzeria)
+	key := pizzeriaKey(city, pizzeria)
 	next := make([]Pizzeria, 0, len(s.pizzerias))
 	found := false
+	var removedPhotos []Photo
 	for _, p := range s.pizzerias {
-		if normalizeName(p.Name) != key {
+		if p.key() != key {
 			next = append(next, p)
 			continue
 		}
@@ -176,6 +254,8 @@ func (s *Store) DeleteRating(pizzeria, reviewer string) error {
 			p.Ratings = kept
 			p.Average = average(kept)
 			next = append(next, p)
+		} else {
+			removedPhotos = p.Photos
 		}
 	}
 	if !found {
@@ -185,6 +265,9 @@ func (s *Store) DeleteRating(pizzeria, reviewer string) error {
 		return err
 	}
 	s.pizzerias = next
+	for _, ph := range removedPhotos {
+		s.removePhotoFile(ph)
+	}
 	return nil
 }
 
@@ -276,11 +359,16 @@ func cleanText(s string) string {
 
 func validate(in *ratingInput) error {
 	in.Pizzeria = strings.Join(strings.Fields(in.Pizzeria), " ")
+	in.City = strings.Join(strings.Fields(in.City), " ")
 	in.Comment = cleanText(in.Comment)
 
 	switch {
 	case in.Pizzeria == "":
 		return errors.New("Pizzeria name is required")
+	case in.City == "":
+		return errors.New("City is required")
+	case utf8.RuneCountInString(in.City) > maxCityLen:
+		return fmt.Errorf("City must be at most %d characters", maxCityLen)
 	case utf8.RuneCountInString(in.Pizzeria) > maxNameLen:
 		return fmt.Errorf("Pizzeria name must be at most %d characters", maxNameLen)
 	case in.Score < minScore || in.Score > maxScore:
@@ -338,8 +426,39 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// city returns the ?city= parameter, or the default city for older clients.
+func (a *App) city(r *http.Request) string {
+	if c := strings.Join(strings.Fields(r.URL.Query().Get("city")), " "); c != "" {
+		return c
+	}
+	return a.store.defaultCity
+}
+
+func (a *App) isAdmin(name string) bool {
+	for _, adm := range a.cfg.Admins {
+		if strings.EqualFold(strings.TrimSpace(adm), name) {
+			return true
+		}
+	}
+	return false
+}
+
+// requireAdmin returns the signed-in admin's name, or writes 401/403 and returns "".
+func (a *App) requireAdmin(w http.ResponseWriter, r *http.Request) string {
+	name := a.requireUser(w, r)
+	if name != "" && !a.isAdmin(name) {
+		writeError(w, http.StatusForbidden, "Only admins can do that")
+		return ""
+	}
+	return name
+}
+
 func (a *App) handleList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.store.List())
+	writeJSON(w, http.StatusOK, a.store.List(a.city(r)))
+}
+
+func (a *App) handleCities(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"defaultCity": a.store.defaultCity, "cities": a.store.Cities()})
 }
 
 // handleSettings exposes the settings the frontend needs (never file paths).
@@ -349,6 +468,7 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"maxScore":     maxScore,
 		"pinMinLength": a.cfg.Auth.PinMinLength,
 		"pinMaxLength": a.cfg.Auth.PinMaxLength,
+		"defaultCity":  a.store.defaultCity,
 	})
 }
 
@@ -401,7 +521,7 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 	if name := a.requireUser(w, r); name != "" {
-		writeJSON(w, http.StatusOK, map[string]string{"name": name})
+		writeJSON(w, http.StatusOK, map[string]any{"name": name, "wishlist": a.users.Wishlist(name), "isAdmin": a.isAdmin(name)})
 	}
 }
 
@@ -413,6 +533,9 @@ func (a *App) handleRate(w http.ResponseWriter, r *http.Request) {
 	var in ratingInput
 	if !decodeJSON(w, r, &in) {
 		return
+	}
+	if strings.TrimSpace(in.City) == "" {
+		in.City = a.store.defaultCity
 	}
 	if err := validate(&in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -445,7 +568,15 @@ func (a *App) handleDeleteRating(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Pizzeria name is required")
 		return
 	}
-	switch err := a.store.DeleteRating(pizzeria, reviewer); {
+	// Admins may remove someone else's rating (junk, duplicates) with ?reviewer=.
+	if other := strings.TrimSpace(r.URL.Query().Get("reviewer")); other != "" && !strings.EqualFold(other, reviewer) {
+		if !a.isAdmin(reviewer) {
+			writeError(w, http.StatusForbidden, "You can only delete your own rating")
+			return
+		}
+		reviewer = other
+	}
+	switch err := a.store.DeleteRating(a.city(r), pizzeria, reviewer); {
 	case errors.Is(err, errNotFound):
 		writeError(w, http.StatusNotFound, "You have no rating for this pizzeria")
 	case err != nil:
@@ -481,12 +612,24 @@ func withCORS(allowed []string, next http.Handler) http.Handler {
 func newHandler(a *App) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/pizzerias", a.handleList)
+	mux.HandleFunc("GET /api/cities", a.handleCities)
+	mux.HandleFunc("POST /api/admin/rename", a.handleAdminRename)
+	mux.HandleFunc("POST /api/admin/merge", a.handleAdminMerge)
+	mux.HandleFunc("DELETE /api/admin/pizzeria", a.handleAdminDelete)
 	mux.HandleFunc("GET /api/settings", a.handleSettings)
 	mux.HandleFunc("POST /api/login", a.handleLogin)
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/me", a.handleMe)
 	mux.HandleFunc("POST /api/rating", a.handleRate)
 	mux.HandleFunc("DELETE /api/rating", a.handleDeleteRating)
+	mux.HandleFunc("PATCH /api/pizzeria", a.handleUpdateDetails)
+	mux.HandleFunc("POST /api/photos", a.handleAddPhoto)
+	mux.HandleFunc("DELETE /api/photos", a.handleDeletePhoto)
+	mux.HandleFunc("GET /api/photos/{file}", a.handleServePhoto)
+	mux.HandleFunc("PUT /api/wishlist", a.handleWish(true))
+	mux.HandleFunc("DELETE /api/wishlist", a.handleWish(false))
+	mux.HandleFunc("GET /api/export/pizzerias.csv", a.handleExportPizzerias)
+	mux.HandleFunc("GET /api/export/ratings.csv", a.handleExportRatings)
 	return withCORS(a.cfg.AllowedOrigins, mux)
 }
 
@@ -500,7 +643,7 @@ func main() {
 		log.Fatalf("refusing to start, settings are invalid: %v", err)
 	}
 
-	store, err := NewStore(cfg.DataFile)
+	store, err := NewStore(cfg.DataFile, cfg.DefaultCity)
 	if err != nil {
 		log.Fatalf("refusing to start, data file is unusable (fix or move it): %v", err)
 	}
@@ -516,6 +659,10 @@ func main() {
 	}
 	if imported > 0 {
 		log.Printf("Created %d accounts for existing reviewers (PIN 0000, must be changed on first sign-in)", imported)
+	}
+
+	if err := users.MigrateWishKeys(store.defaultCity); err != nil {
+		log.Fatalf("refusing to start, could not update want-to-try lists: %v", err)
 	}
 
 	app := &App{cfg: cfg, store: store, users: users}

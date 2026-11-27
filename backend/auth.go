@@ -32,6 +32,7 @@ type User struct {
 	Salt          string    `json:"salt"`
 	PinHash       string    `json:"pinHash"`
 	MustChangePin bool      `json:"mustChangePin,omitempty"`
+	Wishlist      []string  `json:"wishlist,omitempty"` // normalized pizzeria names
 	TokenHashes   []string  `json:"tokenHashes"`
 	CreatedAt     time.Time `json:"createdAt"`
 }

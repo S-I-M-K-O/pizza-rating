@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -26,7 +27,8 @@ func newTestApp(t *testing.T) *testApp {
 	cfg.DataFile = filepath.Join(dir, "data.json")
 	cfg.UsersFile = filepath.Join(dir, "users.json")
 	cfg.AllowedOrigins = []string{"http://allowed.example"}
-	store, err := NewStore(cfg.DataFile)
+	cfg.Admins = []string{"Boss"}
+	store, err := NewStore(cfg.DataFile, cfg.DefaultCity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestAddMergeNamesAndUseSignedInName(t *testing.T) {
 	if rec := a.do("POST", "/api/rating", `{"pizzeria":"PIZZA D'ORO","score":6}`, ben); rec.Code != http.StatusOK {
 		t.Fatalf("add: got %d %s", rec.Code, rec.Body)
 	}
-	list := a.store.List()
+	list := a.store.List("")
 	if len(list) != 1 || list[0].Name != "Pizza D'oro" || list[0].Average != 5 {
 		t.Fatalf("unexpected state: %+v", list)
 	}
@@ -136,11 +138,11 @@ func TestAddMergeNamesAndUseSignedInName(t *testing.T) {
 		t.Fatalf("reviewers should come from the login: %+v", list[0].Ratings)
 	}
 
-	reloaded, err := NewStore(a.store.path)
+	reloaded, err := NewStore(a.store.path, "Ulm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reloaded.List(); len(got) != 1 || len(got[0].Ratings) != 2 {
+	if got := reloaded.List(""); len(got) != 1 || len(got[0].Ratings) != 2 {
 		t.Fatalf("reload: %+v", got)
 	}
 }
@@ -153,7 +155,7 @@ func TestRatingAgainUpdatesInsteadOfDuplicating(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "rating updated") {
 		t.Fatalf("update: %d %s", rec.Code, rec.Body)
 	}
-	p := a.store.List()[0]
+	p := a.store.List("")[0]
 	if len(p.Ratings) != 1 || p.Ratings[0].Score != 6 || p.Average != 6 {
 		t.Fatalf("expected one updated rating: %+v", p)
 	}
@@ -171,13 +173,13 @@ func TestDeleteOwnRating(t *testing.T) {
 	if rec := a.do("DELETE", "/api/rating?pizzeria=uno", "", ana); rec.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
 	}
-	p := a.store.List()[0]
+	p := a.store.List("")[0]
 	if len(p.Ratings) != 1 || p.Ratings[0].Reviewer != "Ben" || p.Average != 4 {
 		t.Fatalf("only Ana's rating should be gone: %+v", p)
 	}
 	// last rating gone -> pizzeria gone
 	a.do("DELETE", "/api/rating?pizzeria=Uno", "", ben)
-	if n := len(a.store.List()); n != 0 {
+	if n := len(a.store.List("")); n != 0 {
 		t.Fatalf("empty pizzeria should be removed, have %d", n)
 	}
 }
@@ -197,7 +199,7 @@ func TestConcurrentWrites(t *testing.T) {
 		}(tok)
 	}
 	wg.Wait()
-	if got := len(a.store.List()[0].Ratings); got != 50 {
+	if got := len(a.store.List("")[0].Ratings); got != 50 {
 		t.Fatalf("got %d ratings, want 50", got)
 	}
 }
@@ -207,7 +209,7 @@ func TestCorruptFileRefusesToLoad(t *testing.T) {
 	if err := os.WriteFile(path, []byte("[{broken"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewStore(path); err == nil {
+	if _, err := NewStore(path, "Ulm"); err == nil {
 		t.Fatal("expected an error for a corrupt data file")
 	}
 	if _, err := NewUsers(path, defaultConfig().Auth); err == nil {
@@ -344,7 +346,7 @@ func TestLegacyReviewersGetDefaultPinOnceAndMustChangeIt(t *testing.T) {
 	  {"name":"Due","ratings":[{"reviewer":"mia","score":5,"comment":""}]}
 	]`), 0o644)
 	a := newTestApp(t)
-	store, err := NewStore(dataFile)
+	store, err := NewStore(dataFile, "Ulm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,12 +375,12 @@ func TestLegacyReviewersGetDefaultPinOnceAndMustChangeIt(t *testing.T) {
 
 	// rating as JOE updates the existing rating
 	a.do("POST", "/api/rating", `{"pizzeria":"uno","score":6}`, out.Token)
-	for _, r := range a.store.List()[0].Ratings {
+	for _, r := range a.store.List("")[0].Ratings {
 		if r.Reviewer == "JOE" && r.Score != 6 {
 			t.Fatalf("existing rating should be updated: %+v", r)
 		}
 	}
-	if len(a.store.List()[0].Ratings) != 2 {
+	if len(a.store.List("")[0].Ratings) != 2 {
 		t.Fatal("no duplicate rating expected")
 	}
 
@@ -430,4 +432,261 @@ func TestVoluntaryPinChangeSignsOutOtherBrowsers(t *testing.T) {
 		t.Fatalf("other browser should be signed out, got %d", rec.Code)
 	}
 	a.login(t, "Ana", "2222")
+}
+
+// ---------- details, photos, want-to-try, export ----------
+
+var tinyPNG = append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 32)...)
+
+func (a *testApp) doBytes(method, path string, body []byte, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	a.h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRatingTimestamps(t *testing.T) {
+	a := newTestApp(t)
+	tok := a.login(t, "Ana", "1111")
+	a.do("POST", "/api/rating", `{"pizzeria":"Uno","score":3}`, tok)
+	r := a.store.List("")[0].Ratings[0]
+	if r.CreatedAt == "" || r.UpdatedAt != "" {
+		t.Fatalf("new rating: %+v", r)
+	}
+	a.do("POST", "/api/rating", `{"pizzeria":"Uno","score":5}`, tok)
+	r2 := a.store.List("")[0].Ratings[0]
+	if r2.CreatedAt != r.CreatedAt || r2.UpdatedAt == "" {
+		t.Fatalf("updated rating keeps createdAt and gets updatedAt: %+v", r2)
+	}
+}
+
+func TestDetails(t *testing.T) {
+	a := newTestApp(t)
+	tok := a.login(t, "Ana", "1111")
+	a.do("POST", "/api/rating", `{"pizzeria":"Uno","score":3}`, tok)
+	body := `{"address":" Hauptstr.  1 ","price":2,"hours":"Mo–Sa 12–22","tags":["Neapolitan","neapolitan"," vegan "]}`
+	if rec := a.do("PATCH", "/api/pizzeria?name=uno", body, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("needs sign-in: %d", rec.Code)
+	}
+	if rec := a.do("PATCH", "/api/pizzeria?name=uno", body, tok); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	p := a.store.List("")[0]
+	if p.Address != "Hauptstr. 1" || p.Price != 2 || len(p.Tags) != 2 || p.Tags[0] != "neapolitan" {
+		t.Fatalf("details: %+v", p)
+	}
+	if rec := a.do("PATCH", "/api/pizzeria?name=uno", `{"price":7}`, tok); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad price: %d", rec.Code)
+	}
+	if rec := a.do("PATCH", "/api/pizzeria?name=nope", `{}`, tok); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown pizzeria: %d", rec.Code)
+	}
+}
+
+func TestPhotos(t *testing.T) {
+	a := newTestApp(t)
+	ana, ben := a.login(t, "Ana", "1111"), a.login(t, "Ben", "2222")
+	a.do("POST", "/api/rating", `{"pizzeria":"Uno","score":3}`, ana)
+
+	if rec := a.doBytes("POST", "/api/photos?pizzeria=Uno", []byte("not an image"), ana); rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-image: %d", rec.Code)
+	}
+	rec := a.doBytes("POST", "/api/photos?pizzeria=uno", tinyPNG, ana)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	}
+	var ph Photo
+	json.Unmarshal(rec.Body.Bytes(), &ph)
+	if served := a.do("GET", "/api/photos/"+ph.File, "", ""); served.Code != http.StatusOK || served.Body.Len() != len(tinyPNG) {
+		t.Fatalf("serve: %d", served.Code)
+	}
+	if bad := a.do("GET", "/api/photos/..%2Fdata.json", "", ""); bad.Code != http.StatusNotFound {
+		t.Fatalf("traversal: %d", bad.Code)
+	}
+	if rec := a.do("DELETE", "/api/photos?pizzeria=Uno&id="+ph.ID, "", ben); rec.Code != http.StatusForbidden {
+		t.Fatalf("other user deletes: %d", rec.Code)
+	}
+	if rec := a.do("DELETE", "/api/photos?pizzeria=Uno&id="+ph.ID, "", ana); rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(a.store.photoDir, ph.File)); !os.IsNotExist(err) {
+		t.Fatal("photo file should be gone")
+	}
+	// photos go away with the pizzeria
+	rec = a.doBytes("POST", "/api/photos?pizzeria=Uno", tinyPNG, ana)
+	json.Unmarshal(rec.Body.Bytes(), &ph)
+	a.do("DELETE", "/api/rating?pizzeria=Uno", "", ana)
+	if _, err := os.Stat(filepath.Join(a.store.photoDir, ph.File)); !os.IsNotExist(err) {
+		t.Fatal("photos of a removed pizzeria should be deleted")
+	}
+}
+
+func TestWishlist(t *testing.T) {
+	a := newTestApp(t)
+	ana, ben := a.login(t, "Ana", "1111"), a.login(t, "Ben", "2222")
+	a.do("POST", "/api/rating", `{"pizzeria":"Pizza  Uno","score":3}`, ana)
+	if rec := a.do("PUT", "/api/wishlist?pizzeria=nope", "", ben); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown pizzeria: %d", rec.Code)
+	}
+	rec := a.do("PUT", "/api/wishlist?pizzeria=PIZZA%20UNO", "", ben)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ulm|pizza uno"`) {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	if me := a.do("GET", "/api/me", "", ben); !strings.Contains(me.Body.String(), `"ulm|pizza uno"`) {
+		t.Fatalf("me: %s", me.Body)
+	}
+	if me := a.do("GET", "/api/me", "", ana); strings.Contains(me.Body.String(), "pizza uno") {
+		t.Fatal("lists are per user")
+	}
+	rec = a.do("DELETE", "/api/wishlist?pizzeria=Pizza%20Uno", "", ben)
+	if !strings.Contains(rec.Body.String(), `"wishlist":[]`) {
+		t.Fatalf("remove: %s", rec.Body)
+	}
+}
+
+func TestCSVExport(t *testing.T) {
+	a := newTestApp(t)
+	tok := a.login(t, "Ana", "1111")
+	a.do("POST", "/api/rating", `{"pizzeria":"=cmd","score":4,"comment":"crispy, \"great\""}`, tok)
+	rec := a.do("GET", "/api/export/ratings.csv", "", "")
+	body := rec.Body.String()
+	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/csv") || !strings.Contains(body, `'=cmd`) || !strings.Contains(body, `"crispy, ""great"""`) {
+		t.Fatalf("csv: %s", body)
+	}
+	if rec := a.do("GET", "/api/export/pizzerias.csv", "", ""); !strings.Contains(rec.Body.String(), "'=cmd,Ulm,4.00,1") {
+		t.Fatalf("pizzerias csv: %s", rec.Body)
+	}
+}
+
+// ---------- cities ----------
+
+func TestCities(t *testing.T) {
+	a := newTestApp(t)
+	tok := a.login(t, "Ana", "1111")
+	a.do("POST", "/api/rating", `{"pizzeria":"Dominos","score":3}`, tok) // no city: default (Ulm)
+	a.do("POST", "/api/rating", `{"pizzeria":"Dominos","city":"münchen","score":5}`, tok)
+	if n := len(a.store.List("")); n != 2 {
+		t.Fatalf("same name in two cities = two pizzerias, got %d", n)
+	}
+	rec := a.do("GET", "/api/pizzerias?city=M%C3%BCnchen", "", "")
+	if !strings.Contains(rec.Body.String(), `"city":"München"`) || strings.Contains(rec.Body.String(), `"Ulm"`) {
+		t.Fatalf("list per city: %s", rec.Body)
+	}
+	if rec := a.do("GET", "/api/cities", "", ""); !strings.Contains(rec.Body.String(), `"defaultCity":"Ulm"`) || !strings.Contains(rec.Body.String(), `"München","count":1`) {
+		t.Fatalf("cities: %s", rec.Body)
+	}
+	// wishlist + delete are per city
+	a.do("PUT", "/api/wishlist?pizzeria=Dominos&city=M%C3%BCnchen", "", tok)
+	if me := a.do("GET", "/api/me", "", tok); !strings.Contains(me.Body.String(), `"münchen|dominos"`) {
+		t.Fatalf("wishlist key: %s", me.Body)
+	}
+	a.do("DELETE", "/api/rating?pizzeria=Dominos&city=M%C3%BCnchen", "", tok)
+	if got := a.store.List(""); len(got) != 1 || got[0].City != "Ulm" {
+		t.Fatalf("only the München one should be gone: %+v", got)
+	}
+}
+
+func TestOldDataGetsDefaultCity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	os.WriteFile(path, []byte(`[{"name":"Uno","ratings":[{"reviewer":"A","score":4,"comment":""}],"average":4}]`), 0o644)
+	s, err := NewStore(path, "ulm")
+	if err != nil || s.List("")[0].City != "Ulm" {
+		t.Fatalf("migration: %+v %v", s.List(""), err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), `"city": "Ulm"`) {
+		t.Fatal("city should be saved to the file")
+	}
+}
+
+func TestOldWishlistEntriesGetDefaultCity(t *testing.T) {
+	a := newTestApp(t)
+	a.login(t, "Ana", "1111")
+	a.users.file.Users[0].Wishlist = []string{"pizza uno"}
+	if err := a.users.MigrateWishKeys("Ulm"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.users.Wishlist("Ana"); len(got) != 1 || got[0] != "ulm|pizza uno" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// ---------- admin ----------
+
+func TestAdminOnly(t *testing.T) {
+	a := newTestApp(t)
+	ana := a.login(t, "Ana", "1111")
+	a.do("POST", "/api/rating", `{"pizzeria":"Uno","score":3}`, ana)
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", "/api/admin/rename", `{"name":"Uno","newName":"Due"}`},
+		{"POST", "/api/admin/merge", `{"from":"Uno","into":"Due"}`},
+		{"DELETE", "/api/admin/pizzeria?name=Uno", ""},
+		{"DELETE", "/api/rating?pizzeria=Uno&reviewer=Someone", ""},
+	} {
+		if rec := a.do(c.method, c.path, c.body, ana); rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s by non-admin: got %d, want 403", c.method, c.path, rec.Code)
+		}
+	}
+	if rec := a.do("GET", "/api/me", "", ana); !strings.Contains(rec.Body.String(), `"isAdmin":false`) {
+		t.Errorf("me: %s", rec.Body)
+	}
+}
+
+func TestAdminRenameMergeDelete(t *testing.T) {
+	a := newTestApp(t)
+	boss, ana, ben := a.login(t, "boss", "9999"), a.login(t, "Ana", "1111"), a.login(t, "Ben", "2222")
+	if rec := a.do("GET", "/api/me", "", boss); !strings.Contains(rec.Body.String(), `"isAdmin":true`) {
+		t.Fatalf("me: %s", rec.Body)
+	}
+	a.do("POST", "/api/rating", `{"pizzeria":"Dominos","score":3}`, ana)
+	a.do("POST", "/api/rating", `{"pizzeria":"Domino's","score":5}`, ben)
+	a.do("POST", "/api/rating", `{"pizzeria":"Domino's","score":1}`, ana) // Ana rated both, this one is newer
+	a.do("PATCH", "/api/pizzeria?name=Domino's", `{"address":"Bahnhofstr. 1","tags":["chain"]}`, ben)
+	a.doBytes("POST", "/api/photos?pizzeria=Domino's", tinyPNG, ben)
+	a.do("PUT", "/api/wishlist?pizzeria=Domino's", "", ana)
+
+	// rename: typo fix, collision is refused
+	if rec := a.do("POST", "/api/admin/rename", `{"name":"Dominos","newName":"domino's"}`, boss); rec.Code != http.StatusBadRequest {
+		t.Fatalf("rename onto existing: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do("POST", "/api/admin/rename", `{"name":"Dominos","newName":"dominos pizza"}`, boss); rec.Code != http.StatusOK {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
+	}
+
+	// merge "Domino's" into "Dominos Pizza"
+	rec := a.do("POST", "/api/admin/merge", `{"from":"Domino's","into":"Dominos Pizza"}`, boss)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"duplicateRatings":1`) {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body)
+	}
+	list := a.store.List("")
+	if len(list) != 1 {
+		t.Fatalf("one pizzeria left, got %d", len(list))
+	}
+	p := list[0]
+	if p.Name != "Dominos Pizza" || len(p.Ratings) != 2 || p.Address != "Bahnhofstr. 1" || len(p.Photos) != 1 {
+		t.Fatalf("merged: %+v", p)
+	}
+	for _, r := range p.Ratings {
+		if r.Reviewer == "Ana" && r.Score != 1 {
+			t.Fatalf("Ana's newer rating should win: %+v", r)
+		}
+	}
+	if got := a.users.Wishlist("Ana"); len(got) != 1 || got[0] != "ulm|dominos pizza" {
+		t.Fatalf("wishlist should follow the merge: %v", got)
+	}
+
+	// admin removes someone else's rating and photo, then the whole pizzeria
+	if rec := a.do("DELETE", "/api/rating?pizzeria=Dominos%20Pizza&reviewer=Ben", "", boss); rec.Code != http.StatusOK {
+		t.Fatalf("admin deletes rating: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do("DELETE", "/api/photos?pizzeria=Dominos%20Pizza&id="+p.Photos[0].ID, "", boss); rec.Code != http.StatusOK {
+		t.Fatalf("admin deletes photo: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do("DELETE", "/api/admin/pizzeria?name=Dominos%20Pizza", "", boss); rec.Code != http.StatusOK {
+		t.Fatalf("delete pizzeria: %d", rec.Code)
+	}
+	if len(a.store.List("")) != 0 || len(a.users.Wishlist("Ana")) != 0 {
+		t.Fatal("pizzeria and wishlist entry should be gone")
+	}
 }

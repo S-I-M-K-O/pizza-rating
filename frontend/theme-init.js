@@ -2,7 +2,7 @@
 // Priority: ?theme=… in the URL (also saved), then the saved choice, then the default.
 (function () {
     var themes = ["pizzabox", "tavern", "neon"];
-    var theme = "pizzabox";
+    var theme = "tavern"; // default style
     var fromUrl = null;
     try {
         fromUrl = new URLSearchParams(location.search).get("theme");

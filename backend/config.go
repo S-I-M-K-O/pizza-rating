@@ -18,8 +18,12 @@ type Config struct {
 	UsersFile string `json:"usersFile"`
 	// Origins allowed to call the API from another site. Empty = same-origin only,
 	// which is all the bundled frontend needs (nginx proxies /api).
-	AllowedOrigins []string   `json:"allowedOrigins"`
-	Auth           AuthConfig `json:"auth"`
+	AllowedOrigins []string `json:"allowedOrigins"`
+	// City for pizzerias from before cities existed, and the first city new visitors see.
+	DefaultCity string `json:"defaultCity"`
+	// Names of people who may rename, merge and delete pizzerias and remove any photo or rating.
+	Admins []string   `json:"admins"`
+	Auth   AuthConfig `json:"auth"`
 }
 
 type AuthConfig struct {
@@ -35,6 +39,8 @@ func defaultConfig() Config {
 		DataFile:       "data/data.json",
 		UsersFile:      "data/users.json",
 		AllowedOrigins: []string{},
+		DefaultCity:    "Ulm",
+		Admins:         []string{},
 		Auth: AuthConfig{
 			PinMinLength:    4,
 			PinMaxLength:    8,
@@ -72,6 +78,9 @@ func LoadConfig(path string) (Config, error) {
 	if cfg.AllowedOrigins == nil {
 		cfg.AllowedOrigins = []string{}
 	}
+	if cfg.Admins == nil {
+		cfg.Admins = []string{}
+	}
 	return cfg, cfg.validate()
 }
 
@@ -82,6 +91,8 @@ func (c Config) validate() error {
 		return errors.New("config: addr must not be empty")
 	case c.DataFile == "" || c.UsersFile == "":
 		return errors.New("config: dataFile and usersFile must not be empty")
+	case strings.TrimSpace(c.DefaultCity) == "":
+		return errors.New("config: defaultCity must not be empty")
 	case c.DataFile == c.UsersFile:
 		return errors.New("config: dataFile and usersFile must be different files")
 	case a.PinMinLength < 4:
