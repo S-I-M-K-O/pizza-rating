@@ -1,7 +1,8 @@
 FROM nginx:alpine
 
-# Copy frontend files to nginx html directory
-COPY . /usr/share/nginx/html
+# Copy only what the browser needs (not the Dockerfile or nginx.conf)
+COPY index.html script.js style.css theme-init.js /usr/share/nginx/html/
+COPY fonts /usr/share/nginx/html/fonts
 
 # Copy custom nginx config
 COPY nginx.conf /etc/nginx/nginx.conf

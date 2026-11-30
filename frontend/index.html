@@ -1,17 +1,15 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="pizzabox">
+<html lang="en" data-theme="tavern">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#d9b88c">
-    <meta name="description" content="Our group's pizzeria leaderboard. Rate a pizzeria from 1 to 6.">
-    <title>Pizza Rating</title>
+    <meta name="theme-color" content="#2b1d13">
+    <meta name="description" content="Cheesy Critics: our group's pizzeria leaderboard. Rate a pizzeria from 1 to 6.">
+    <title>Cheesy Critics</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍕</text></svg>">
     <!-- Applies the saved style before first paint (external because the CSP forbids inline scripts). -->
     <script src="theme-init.js"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Monoton&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="fonts/fonts.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -32,19 +30,15 @@
                 <span data-copy="stamp3">Hot</span>
             </div>
             <div class="lid-text">
-                <h1>Pizza Rating</h1>
+                <h1>Cheesy Critics</h1>
                 <p class="lid-sub" id="summary">Our pizzeria leaderboard, scored 1 to 6.</p>
             </div>
             <div class="lid-actions">
-                <fieldset class="theme-switch">
-                    <legend>Style</legend>
-                    <input type="radio" name="theme" id="theme-pizzabox" value="pizzabox" class="visually-hidden">
-                    <label for="theme-pizzabox"><span class="swatch swatch-pizzabox" aria-hidden="true"></span>Pizza box</label>
-                    <input type="radio" name="theme" id="theme-tavern" value="tavern" class="visually-hidden">
-                    <label for="theme-tavern"><span class="swatch swatch-tavern" aria-hidden="true"></span>Tavern</label>
-                    <input type="radio" name="theme" id="theme-neon" value="neon" class="visually-hidden">
-                    <label for="theme-neon"><span class="swatch swatch-neon" aria-hidden="true"></span>Neon</label>
-                </fieldset>
+                <button type="button" class="settings-btn" id="city-btn" title="Change city">📍 <span id="city-name">Ulm</span></button>
+                <button type="button" class="settings-btn" id="settings-btn" aria-haspopup="dialog" aria-controls="settings">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+                    Settings
+                </button>
             </div>
         </div>
     </header>
@@ -52,6 +46,25 @@
     <main class="layout">
         <section class="board" aria-labelledby="board-title">
             <h2 id="board-title" class="section-title" data-copy="boardTitle">Leaderboard</h2>
+            <article class="hero" id="hero" hidden></article>
+            <div class="board-tools">
+                <input type="search" id="search" placeholder="Search name, street or tag" aria-label="Search pizzerias" autocomplete="off">
+                <div class="chips" id="filters" role="group" aria-label="Show">
+                    <button type="button" class="chip is-on" data-filter="all" aria-pressed="true">All</button>
+                    <button type="button" class="chip" data-filter="wishlist" aria-pressed="false">★ Want to try</button>
+                    <button type="button" class="chip" data-filter="unrated" aria-pressed="false">Not rated by me</button>
+                    <button type="button" class="chip" data-filter="rated" aria-pressed="false">Rated by me</button>
+                </div>
+                <label class="sort">Sort
+                    <select id="sort">
+                        <option value="score">Top rated</option>
+                        <option value="ratings">Most ratings</option>
+                        <option value="recent">Recently rated</option>
+                        <option value="name">Name A–Z</option>
+                        <option value="price">Cheapest first</option>
+                    </select>
+                </label>
+            </div>
             <ol id="list" class="ranking" aria-live="polite" aria-busy="true">
                 <li class="placeholder">Loading ratings…</li>
             </ol>
@@ -73,10 +86,18 @@
                         <small class="hint">Pick an existing one or type a new name.</small>
                     </div>
 
-                    <div class="field">
-                        <label for="reviewer">Your name</label>
-                        <input id="reviewer" name="reviewer" type="text" maxlength="40"
-                               autocomplete="nickname" required>
+                    <div class="signed-in" id="signed-in" hidden>
+                        <p>Rating as <strong id="signed-in-name"></strong></p>
+                        <p class="signed-in-actions">
+                            <button type="button" class="link-btn" id="change-pin">Change PIN</button>
+                            <button type="button" class="link-btn" id="sign-out">Not you? Sign out</button>
+                        </p>
+                    </div>
+                    <div class="signed-in" id="signed-out" hidden>
+                        <p>Sign in to rate.</p>
+                        <p class="signed-in-actions">
+                            <button type="button" class="link-btn" id="form-sign-in">Sign in</button>
+                        </p>
                     </div>
 
                     <fieldset class="field score-field">
@@ -99,6 +120,161 @@
             </div>
         </aside>
     </main>
+
+    <dialog class="settings-dialog" id="settings" aria-labelledby="settings-title">
+        <form method="dialog" class="slip settings">
+            <div class="settings-head">
+                <h2 id="settings-title" class="slip-title">Settings</h2>
+                <button class="settings-close" value="close" aria-label="Close settings">×</button>
+            </div>
+
+            <section class="settings-section">
+                <h3>Style</h3>
+                <fieldset class="theme-switch theme-cards">
+                    <legend class="visually-hidden">Style</legend>
+                    <input type="radio" name="theme" id="theme-pizzabox" value="pizzabox" class="visually-hidden">
+                    <label for="theme-pizzabox"><span class="swatch swatch-pizzabox" aria-hidden="true"></span>
+                        <span><strong>Pizza box</strong><small>Kraft cardboard, printed in one ink</small></span></label>
+                    <input type="radio" name="theme" id="theme-tavern" value="tavern" class="visually-hidden">
+                    <label for="theme-tavern"><span class="swatch swatch-tavern" aria-hidden="true"></span>
+                        <span><strong>Tavern</strong><small>Parchment, wax seal and d20s</small></span></label>
+                    <input type="radio" name="theme" id="theme-neon" value="neon" class="visually-hidden">
+                    <label for="theme-neon"><span class="swatch swatch-neon" aria-hidden="true"></span>
+                        <span><strong>Neon</strong><small>A late-night pizza joint sign</small></span></label>
+                </fieldset>
+            </section>
+
+            <section class="settings-section">
+                <h3>City</h3>
+                <p><small>Pizzerias are grouped by city. Switching only changes what you see on this device.</small></p>
+                <div class="city-row">
+                    <input id="city-input" type="text" list="city-list" maxlength="60" placeholder="City" aria-label="City">
+                    <datalist id="city-list"></datalist>
+                    <button type="button" class="link-btn" id="city-switch">Switch</button>
+                </div>
+                <div class="chips city-chips" id="city-chips"></div>
+            </section>
+
+            <section class="settings-section">
+                <h3>Leaderboard</h3>
+                <label class="toggle">
+                    <input type="checkbox" id="pref-show-all">
+                    <span><strong>Always show all pizzerias</strong><small>Instead of only the top 5</small></span>
+                </label>
+                <label class="toggle">
+                    <input type="checkbox" id="pref-expand">
+                    <span><strong>Show ratings right away</strong><small>Every pizzeria opens with its ratings and comments</small></span>
+                </label>
+            </section>
+
+            <section class="settings-section">
+                <h3>Account</h3>
+                <p id="settings-account"></p>
+                <p class="settings-actions" id="settings-account-actions">
+                    <button type="button" class="link-btn" id="settings-change-pin">Change PIN</button>
+                    <button type="button" class="link-btn" id="settings-sign-out">Sign out</button>
+                </p>
+            </section>
+
+            <section class="settings-section">
+                <h3>Export</h3>
+                <p><small>Pizzerias and ratings of <span id="export-city">this city</span> as CSV, for Excel, Numbers or Google Sheets.</small></p>
+                <p class="settings-actions">
+                    <a class="link-btn" id="export-pizzerias" href="/api/export/pizzerias.csv" download>Pizzerias (CSV)</a>
+                    <a class="link-btn" id="export-ratings" href="/api/export/ratings.csv" download>Ratings (CSV)</a>
+                </p>
+            </section>
+
+            <button class="submit" value="done">Done</button>
+        </form>
+    </dialog>
+
+    <dialog class="settings-dialog" id="login" aria-labelledby="login-title">
+        <form class="slip settings" id="login-form" novalidate>
+            <div class="settings-head">
+                <h2 id="login-title" class="slip-title">Who goes there?</h2>
+            </div>
+            <p class="login-intro" id="login-intro"></p>
+            <div id="login-message" class="message" role="status" aria-live="polite" hidden></div>
+
+            <div class="field">
+                <label for="login-name">Your name</label>
+                <input id="login-name" type="text" maxlength="40" autocomplete="username" required>
+            </div>
+            <div class="field">
+                <label for="login-pin"><span id="login-pin-label">PIN</span> <span class="optional" id="pin-rule">(4–8 digits)</span></label>
+                <input id="login-pin" type="password" inputmode="numeric" minlength="4" maxlength="8" autocomplete="current-password" required>
+                <small class="hint" id="login-hint">First time? The PIN you pick now protects your name.</small>
+            </div>
+            <div class="new-pin" id="login-new-pin-fields" hidden>
+                <div class="field">
+                    <label for="login-new-pin">New PIN</label>
+                    <input id="login-new-pin" type="password" inputmode="numeric" minlength="4" maxlength="8" autocomplete="new-password">
+                </div>
+                <div class="field">
+                    <label for="login-new-pin-repeat">Repeat new PIN</label>
+                    <input id="login-new-pin-repeat" type="password" inputmode="numeric" minlength="4" maxlength="8" autocomplete="new-password">
+                </div>
+            </div>
+
+            <button type="submit" class="submit" id="login-submit">Sign in</button>
+            <p class="login-skip"><button type="button" class="link-btn" id="login-skip">Just look around</button></p>
+        </form>
+    </dialog>
+
+    <dialog class="settings-dialog" id="details" aria-labelledby="details-title">
+        <form class="slip settings" id="details-form" novalidate>
+            <div class="settings-head">
+                <h2 id="details-title" class="slip-title">Edit details</h2>
+                <button type="button" class="settings-close" id="details-close" aria-label="Close">×</button>
+            </div>
+            <div id="details-message" class="message" role="status" aria-live="polite" hidden></div>
+            <div class="field">
+                <label for="d-address">Address</label>
+                <input id="d-address" type="text" maxlength="120" placeholder="Street, district">
+            </div>
+            <div class="field">
+                <label for="d-price">Price</label>
+                <select id="d-price">
+                    <option value="0">Unknown</option>
+                    <option value="1">€ cheap</option>
+                    <option value="2">€€ normal</option>
+                    <option value="3">€€€ pricey</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="d-hours">Opening hours</label>
+                <input id="d-hours" type="text" maxlength="120" placeholder="Mo–Sa 12–22">
+            </div>
+            <div class="field">
+                <label for="d-tags">Tags <span class="optional">(comma separated)</span></label>
+                <input id="d-tags" type="text" placeholder="neapolitan, vegan, delivery">
+            </div>
+            <button type="submit" class="submit">Save details</button>
+        </form>
+    </dialog>
+
+    <dialog class="settings-dialog" id="admin" aria-labelledby="admin-title">
+        <form class="slip settings" id="admin-form" novalidate>
+            <div class="settings-head">
+                <h2 id="admin-title" class="slip-title">Rename</h2>
+                <button type="button" class="settings-close" id="admin-close" aria-label="Close">×</button>
+            </div>
+            <p class="login-intro" id="admin-intro"></p>
+            <div id="admin-message" class="message" role="status" aria-live="polite" hidden></div>
+            <div class="field" id="admin-rename-field">
+                <label for="admin-new-name">New name</label>
+                <input id="admin-new-name" type="text" maxlength="80">
+            </div>
+            <div class="field" id="admin-merge-field">
+                <label for="admin-merge-into">Merge into</label>
+                <select id="admin-merge-into"></select>
+            </div>
+            <button type="submit" class="submit" id="admin-submit">Save</button>
+        </form>
+    </dialog>
+
+    <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp" hidden>
 
     <script src="script.js"></script>
 </body>

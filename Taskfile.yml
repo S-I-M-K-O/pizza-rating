@@ -70,7 +70,8 @@ tasks:
       - task: test
 
   backup:
-    desc: Copy the ratings file to backend/data/backups/ with a timestamp
+    desc: Archive ratings and users (backend/data) to backend/data/backups/ with a timestamp
     cmds:
       - mkdir -p {{.BACKEND_DIR}}/data/backups
-      - cp {{.BACKEND_DIR}}/data/data.json {{.BACKEND_DIR}}/data/backups/data-$(date +%Y%m%d-%H%M%S).json
+      - tar -czf {{.BACKEND_DIR}}/data/backups/data-$(date +%Y%m%d-%H%M%S).tar.gz --exclude backups -C {{.BACKEND_DIR}} data
+      - echo "Backup written to {{.BACKEND_DIR}}/data/backups/"

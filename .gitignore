@@ -1,0 +1,10 @@
+# --- Private data: never commit ---
+# ratings (names + comments of real people) and accounts (PIN + token hashes)
+backend/data/*
+!backend/data/.gitkeep
+*.tar.gz
+
+# --- Local environment / OS ---
+.env
+.env.*
+.DS_Store
